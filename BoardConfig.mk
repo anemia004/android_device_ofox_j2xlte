@@ -64,7 +64,7 @@ BOARD_SUPPRESS_SECURE_ERASE          := true
 
 # TWRP Configuration
 TW_THEME          := portrait_hdpi
-TW_DEVICE_VERSION := 0_nullcode
+TW_DEVICE_VERSION := anemia004
 TW_MTP_DEVICE     := "/dev/mtp_usb"
 
 TARGET_RECOVERY_PIXEL_FORMAT := "ABGR_8888"
@@ -106,3 +106,7 @@ BOARD_RAMDISK_USE_LZMA := true
 
 # Disable unneeded NTFS-3G binary to save space
 TW_INCLUDE_NTFS_3G := false
+
+# Touchscreen fixes for sec_touchscreen (ABS_MT_TOUCH_MAJOR=0 on touch-down)
+TW_IGNORE_MAJOR_AXIS_0 := true
+TW_INPUT_BLACKLIST := "accelerometer_sensor"
