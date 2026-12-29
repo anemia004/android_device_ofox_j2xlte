@@ -1,4 +1,4 @@
-name: Build OrangeFox (j2xlte)
+name: Build TWRP 9.0 (j2xlte)
 
 on:
   workflow_dispatch:
@@ -15,15 +15,12 @@ jobs:
     steps:
       - name: Free host runner disk space
         run: |
-          echo "=== Disk before cleanup ==="
-          df -h
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /usr/local/lib/android
           sudo rm -rf /opt/ghc
           sudo rm -rf /opt/hostedtoolcache/CodeQL
           sudo rm -rf /usr/local/share/boost
           sudo apt-get clean
-          echo "=== Disk after cleanup ==="
           df -h
 
       - name: Checkout Device Tree
@@ -33,16 +30,16 @@ jobs:
 
       - name: Prepare build directories
         run: |
-          mkdir -p "$RUNNER_TEMP/ofox" "$GITHUB_WORKSPACE/out_artifacts"
+          mkdir -p "$RUNNER_TEMP/twrp" "$GITHUB_WORKSPACE/out_artifacts"
 
-      - name: Build OrangeFox inside Ubuntu 20.04 container
+      - name: Build TWRP inside Ubuntu 20.04 container
         run: |
           docker run --rm \
             -e DEBIAN_FRONTEND=noninteractive \
             -e DEVICE_CODENAME="$DEVICE_CODENAME" \
             -e DEVICE_PATH="$DEVICE_PATH" \
             -e MAX_RECOVERY_BYTES="$MAX_RECOVERY_BYTES" \
-            -v "$RUNNER_TEMP/ofox:/workspace/ofox" \
+            -v "$RUNNER_TEMP/twrp:/workspace/twrp" \
             -v "$GITHUB_WORKSPACE/dt_source:/workspace/dt_source:ro" \
             -v "$GITHUB_WORKSPACE/out_artifacts:/workspace/out_artifacts" \
             ubuntu:20.04 bash -c '
@@ -54,7 +51,7 @@ jobs:
                 lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
                 libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
                 squashfs-tools xsltproc zip zlib1g-dev python2 python3 \
-                openjdk-8-jdk ca-certificates cpio xz-utils lzma aria2 unzip sudo
+                openjdk-8-jdk ca-certificates cpio xz-utils lzma
               ln -sf /usr/bin/python2 /usr/bin/python
               curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
               chmod a+x /usr/local/bin/repo
@@ -62,41 +59,30 @@ jobs:
               git config --global user.email "anemia004@users.noreply.github.com"
               git config --global color.ui false
 
-              echo "=== Syncing OrangeFox 9.0 ==="
-              git clone https://gitlab.com/OrangeFox/sync.git /tmp/ofox_sync || true
-              if [ -f /tmp/ofox_sync/orangefox_sync.sh ]; then
-                cd /tmp/ofox_sync
-                chmod +x orangefox_sync.sh
-                ./orangefox_sync.sh --branch 9.0 --path /workspace/ofox || SYNC_RC=$?
-              else
-                SYNC_RC=1
-              fi
-
-              if [ "${SYNC_RC:-0}" -ne 0 ] || [ ! -f /workspace/ofox/build/envsetup.sh ]; then
-                echo "orangefox_sync.sh did not complete; falling back to Manifest.git -b fox_9.0"
-                rm -rf /workspace/ofox/* /workspace/ofox/.repo
-                cd /workspace/ofox
-                repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_9.0
-                repo sync -j$(nproc --all) --no-repo-verify -c --force-sync --no-clone-bundle --no-tags
-              fi
+              echo "=== Syncing Minimal TWRP 9.0 ==="
+              cd /workspace/twrp
+              repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git -b twrp-9.0
+              repo sync -j$(nproc --all) --no-repo-verify -c --force-sync --no-clone-bundle --no-tags
 
               echo "=== Placing device tree ==="
-              mkdir -p "/workspace/ofox/$(dirname "$DEVICE_PATH")"
-              rm -rf "/workspace/ofox/$DEVICE_PATH"
-              cp -a /workspace/dt_source "/workspace/ofox/$DEVICE_PATH"
+              mkdir -p "/workspace/twrp/$(dirname "$DEVICE_PATH")"
+              rm -rf "/workspace/twrp/$DEVICE_PATH"
+              cp -a /workspace/dt_source "/workspace/twrp/$DEVICE_PATH"
 
               echo "=== Checking mkbootimg --dt support ==="
-              grep -rn -e "--dt" /workspace/ofox/system/core/mkbootimg/ /workspace/ofox/build/ 2>/dev/null | head -n 10 || echo "WARNING: --dt not found in mkbootimg search"
+              grep -rn -e "--dt" /workspace/twrp/system/core/mkbootimg/ /workspace/twrp/build/ 2>/dev/null | head -n 10 || echo "WARNING: --dt not found in mkbootimg search"
 
               echo "=== Compiling recoveryimage ==="
-              cd /workspace/ofox
+              cd /workspace/twrp
               set +u
+              export ALLOW_MISSING_DEPENDENCIES=true
+              export LC_ALL="C"
               source build/envsetup.sh
               lunch omni_${DEVICE_CODENAME}-eng
               mka recoveryimage -j$(nproc --all)
 
               echo "=== Verifying & copying output ==="
-              OUT_DIR="/workspace/ofox/out/target/product/${DEVICE_CODENAME}"
+              OUT_DIR="/workspace/twrp/out/target/product/${DEVICE_CODENAME}"
               IMG="${OUT_DIR}/recovery.img"
               if [ ! -f "$IMG" ]; then
                 echo "ERROR: recovery.img not found!"
@@ -115,12 +101,11 @@ jobs:
                 exit 1
               fi
               cp "$IMG" /workspace/out_artifacts/recovery.img
-              cp "${OUT_DIR}"/OrangeFox-*.zip /workspace/out_artifacts/ 2>/dev/null || true
               chmod -R a+rX /workspace/out_artifacts
             '
 
       - name: Upload recovery.img Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeFox-j2xlte-recovery
+          name: TWRP-9.0-j2xlte-recovery
           path: out_artifacts/
