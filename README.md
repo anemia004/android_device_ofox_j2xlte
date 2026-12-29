@@ -1,42 +1,49 @@
-# TWRP Device Tree for Samsung Galaxy J2 2016 (`j2xlte` / `SM-J210F`)
+# TWRP 3.7 for Samsung Galaxy J2 2016 (`j2xlte` / `SM-J210F`)
 
-Device configuration for building **TWRP 3.7 (`twrp-9.0`)** for the Samsung Galaxy J2 2016 (`SM-J210F`, Spreadtrum SC8830), maintained by **anemia004**.
+Custom **TWRP 3.7** recovery and device configuration for the Samsung Galaxy J2 2016 (`SM-J210F`), maintained by **anemia004**.
 
-Based on the original [NullCode1337/TWRP_tree_j2xlte](https://github.com/NullCode1337/TWRP_tree_j2xlte) device tree and updated with fixes for modern TWRP 3.7 builds.
+Based on the original [NullCode1337/TWRP_tree_j2xlte](https://github.com/NullCode1337/TWRP_tree_j2xlte) device tree and updated for modern TWRP 3.7 builds.
 
-## What's Fixed & Improved
-* **TWRP 3.7 (`twrp-9.0`) support** with an updated `3.10.100` kernel.
-* **ADB working out of the box:** Enabled FunctionFS (`/dev/usb-ffs/adb`) and `sys.usb.ffs.aio_compat=1` in `init.recovery.usb.rc` to resolve the `adb offline` state on 3.10 kernels.
-* **Single-touch fixed:** Added `TW_IGNORE_MAJOR_AXIS_0 := true` for `sec_touchscreen` and blacklisted `accelerometer_sensor` input noise.
-* **Real AMOLED screen blanking:** Removed `TW_NO_SCREEN_BLANK` so the Power button and idle timeout turn the display completely off and wake cleanly.
-* **Automated GitHub Actions releases:** Commits containing `:release` automatically build and publish `.img`, `.tar`, and `.tar.md5` (Odin) packages.
-
-## Compatibility
-Works independently of the installed OS—tested with **LineageOS 16.0**, **Viper OS (Android 7.1.2)**, and **Stock Samsung ROM**.
+## Highlights
+* Updated to **TWRP 3.7** (`twrp-9.0`).
+* Working **ADB** and **MTP** out of the box.
+* Improved touch responsiveness and single-touch input.
+* Working **AMOLED screen blanking** and Power button sleep/wake.
+* Works independently of the installed OS — compatible with **Stock Samsung ROM**, **LineageOS**, **Viper OS**, and other custom ROMs.
 
 ## Known Issues
-* USB Mass Storage (UMS) does not work (MTP and ADB work).
-* Samsung Stock `/data` encryption is not supported (requires **Format Data** on encrypted Stock ROMs).
+* **USB Mass Storage (UMS)** does not work (MTP and ADB work normally).
+* **Samsung Stock `/data` encryption** is not supported (requires **Wipe → Format Data** on encrypted Stock ROMs).
 
 ---
 
 ## Flashing Instructions
 
-### From an Existing TWRP
-1. Copy the `.img` file to your device.
-2. Go to **Install → Install Image → select `.img` → Recovery** and swipe to flash.
-3. Go to **Reboot → Recovery**.
+### Method 1: From an Existing Custom Recovery (`.img`)
+1. Download the `.img` file and copy it to your phone's internal storage or SD card.
+2. Boot into your current TWRP recovery (**Volume Up + Home + Power**).
+3. Tap **Install**, then tap **Install Image** in the bottom-right corner.
+4. Select the downloaded `.img` file.
+5. Choose the **Recovery** partition and swipe to confirm flash.
+6. Go to **Reboot → Recovery** to boot into the updated TWRP.
 
-### Via Odin (Stock ROM / Download Mode)
-1. Boot into Download Mode (**Volume Down + Home + Power**).
-2. Load the `.tar` or `.tar.md5` file into the **AP** slot in Odin.
-3. Uncheck **Auto Reboot**, click **Start**, and immediately hold **Volume Up + Home + Power** to boot straight into TWRP (prevents Stock ROM from overwriting recovery).
+### Method 2: Via Odin on PC (`.tar` / `.tar.md5`)
+1. If you are on Stock ROM, enable **OEM Unlock** under **Settings → Developer Options**.
+2. Power off the phone completely, then boot into **Download Mode** by holding **Volume Down + Home + Power** and pressing **Volume Up** to confirm.
+3. Open **Odin** on your PC and connect the phone via USB (wait for the `Added!!` log and COM port box).
+4. Click the **AP** slot and select the downloaded `.tar` or `.tar.md5` file.
+5. Go to the **Options** tab in Odin and **uncheck Auto Reboot**.
+6. Click **Start** and wait until Odin shows **`PASS!`**.
+7. Disconnect the USB cable. Hold **Volume Down + Power** to force a reboot, and the instant the screen turns black, immediately switch to holding **Volume Up + Home + Power** until TWRP appears.
+   > **Note (Stock ROM):** Do not let Stock ROM boot before entering TWRP for the first time, or it will overwrite TWRP with stock recovery.
 
-### Via Rooted ADB (`dd`)
-```bash
-adb root
-adb push recovery.img /data/local/tmp/recovery.img
-adb shell dd if=/data/local/tmp/recovery.img of=/dev/block/mmcblk0p21 bs=4096
-adb shell sync
-adb shell rm /data/local/tmp/recovery.img
-adb reboot recovery
+---
+
+## Credits
+* **[@NullCode](https://github.com/NullCode1337)** (`@NullCode` on XDA) — Original `j2xlte` TWRP device tree ([TWRP_tree_j2xlte](https://github.com/NullCode1337/TWRP_tree_j2xlte))
+* **Aditya KR** — Original device configuration properties
+* **TeamWin** — TWRP
+* **anemia004** — TWRP 3.7 bring-up and fixes
+
+## License
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See the `LICENSE` file for details.
