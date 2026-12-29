@@ -1,70 +1,42 @@
-## TWRP For the Galaxy J2 2016
-Device Configuration for compiling TWRP by yourself. Please credit me (@NullCode on XDA) and all the appropriate people if you use it in one of your builds. 
+# TWRP Device Tree for Samsung Galaxy J2 2016 (`j2xlte` / `SM-J210F`)
 
+Device configuration for building **TWRP 3.7 (`twrp-9.0`)** for the Samsung Galaxy J2 2016 (`SM-J210F`, Spreadtrum SC8830), maintained by **anemia004**.
 
-Note: This device tree now has official builds here: https://twrp.me/samsung/samsunggalaxyj22016.html
+Based on the original [NullCode1337/TWRP_tree_j2xlte](https://github.com/NullCode1337/TWRP_tree_j2xlte) device tree and updated with fixes for modern TWRP 3.7 builds.
 
+## What's Fixed & Improved
+* **TWRP 3.7 (`twrp-9.0`) support** with an updated `3.10.100` kernel.
+* **ADB working out of the box:** Enabled FunctionFS (`/dev/usb-ffs/adb`) and `sys.usb.ffs.aio_compat=1` in `init.recovery.usb.rc` to resolve the `adb offline` state on 3.10 kernels.
+* **Single-touch fixed:** Added `TW_IGNORE_MAJOR_AXIS_0 := true` for `sec_touchscreen` and blacklisted `accelerometer_sensor` input noise.
+* **Real AMOLED screen blanking:** Removed `TW_NO_SCREEN_BLANK` so the Power button and idle timeout turn the display completely off and wake cleanly.
+* **Automated GitHub Actions releases:** Commits containing `:release` automatically build and publish `.img`, `.tar`, and `.tar.md5` (Odin) packages.
 
-## Bugs
-- USB Storage DNW
+## Compatibility
+Works independently of the installed OS—tested with **LineageOS 16.0**, **Viper OS (Android 7.1.2)**, and **Stock Samsung ROM**.
 
-## Instructions
-To use this tree for compiling TWRP, do the following: 
+## Known Issues
+* USB Mass Storage (UMS) does not work (MTP and ADB work).
+* Samsung Stock `/data` encryption is not supported (requires **Format Data** on encrypted Stock ROMs).
 
-* Have Repo and Git installed. For installing Repo follow everything [here](https://source.android.com/setup/develop#installing-repo) and install Git by doing the following:
+---
+
+## Flashing Instructions
+
+### From an Existing TWRP
+1. Copy the `.img` file to your device.
+2. Go to **Install → Install Image → select `.img` → Recovery** and swipe to flash.
+3. Go to **Reboot → Recovery**.
+
+### Via Odin (Stock ROM / Download Mode)
+1. Boot into Download Mode (**Volume Down + Home + Power**).
+2. Load the `.tar` or `.tar.md5` file into the **AP** slot in Odin.
+3. Uncheck **Auto Reboot**, click **Start**, and immediately hold **Volume Up + Home + Power** to boot straight into TWRP (prevents Stock ROM from overwriting recovery).
+
+### Via Rooted ADB (`dd`)
 ```bash
-sudo apt-get install git -y
-git config --global user.name INSERT YOUR USERNAME
-git config --global user.email MY_NAME@example.com
-```
-* Install the required packages:
-```bash
-sudo apt-get install git-core gnupg flex bison build-essential zip curl zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 python-is-python2
-```
-
-Now follow this: 
-
-1: Open your Linux machine.
-
-2: Make a folder with any name.
-```bash
-mkdir ~/TWRP
-cd ~/TWRP
-```
-3: repo sync the TWRP-6.0 sources:
-```bash
-repo init --depth=1 -u git://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git -b twrp-6.0
-repo sync -c --no-clone-bundle --force-sync -j{insert the number of jobs you want}
-```
-4: Once done open the folder where you synced the sources
-```bash
-cd ~/TWRP
-```
-5: Create the following folders:
-```bash
-mkdir device/samsung
-cd device/samsung
-```
-6: Now git clone my repository:
-```bash
-git clone https://github.com/NullCode1337/TWRP_tree_j2xlte.git j2xlte/
-```
-
-7: Now close that terminal and open a fresh terminal [This is real talk, because we will start building. Pay attention]
-```bash
-cd ~/TWRP
-source build/envsetup.sh
-export ALLOW_MISSING_DEPENDENCIES=true
-export LC_ALL=C
-lunch omni_j2xlte-eng
-mka recoveryimage
-```
-
-One line: `cd ~/TWRP && . build/envsetup.sh && export ALLOW_MISSING_DEPENDENCIES=true && export LC_ALL=C && lunch omni_j2xlte-eng && mka recoveryimage`
-
-Depending on what you did, this build will either succeed, or fail. If it succeeded, you will see the TWRP image in the "out" folder. But if it didn't, follow the steps above properly again.
-
-## Stars of the show
-ME (For obvious reasons)
-
-Aditya KR on Github (because I sto- took some BoardConfig props)
+adb root
+adb push recovery.img /data/local/tmp/recovery.img
+adb shell dd if=/data/local/tmp/recovery.img of=/dev/block/mmcblk0p21 bs=4096
+adb shell sync
+adb shell rm /data/local/tmp/recovery.img
+adb reboot recovery
