@@ -80,7 +80,7 @@ TW_NEW_ION_HEAP                       := true
 
 TW_NO_EXFAT_FUSE        := true
 TW_NO_REBOOT_BOOTLOADER := true
-TW_NO_SCREEN_BLANK      := true
+# TW_NO_SCREEN_BLANK      := true
 TW_HAS_DOWNLOAD_MODE    := true
 
 TW_EXCLUDE_TWRPAPP      := true
