@@ -6,6 +6,117 @@ on:
     branches:
       - master
 
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, ':release')
+    runs-on: ubuntu-latest
+
+    env:
+      DEVICE_CODENAME: j2xlte
+      DEVICE_PATH: device/samsung/j2xlte
+      MAX_RECOVERY_BYTES: "20971520"
+
+    steps:
+      - name: Free host runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Checkout Device Tree
+        uses: actions/checkout@v4
+        with:
+          path: dt_source
+
+      - name: Prepare build directories
+        run: |
+          mkdir -p "$RUNNER_TEMP/twrp" "$GITHUB_WORKSPACE/out_artifacts"
+
+      - name: Build TWRP inside Ubuntu 20.04 container
+        run: |
+          docker run --rm \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e DEVICE_CODENAME="$DEVICE_CODENAME" \
+            -e DEVICE_PATH="$DEVICE_PATH" \
+            -e MAX_RECOVERY_BYTES="$MAX_RECOVERY_BYTES" \
+            -v "$RUNNER_TEMP/twrp:/workspace/twrp" \
+            -v "$GITHUB_WORKSPACE/dt_source:/workspace/dt_source:ro" \
+            -v "$GITHUB_WORKSPACE/out_artifacts:/workspace/out_artifacts" \
+            ubuntu:20.04 bash -c '
+              set -e
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+                git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
+                lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+                libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+                squashfs-tools xsltproc zip zlib1g-dev python2 python3 \
+                openjdk-8-jdk ca-certificates cpio xz-utils lzma
+              ln -sf /usr/bin/python2 /usr/bin/python
+              curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+              chmod a+x /usr/local/bin/repo
+              git config --global user.name "anemia004"
+              git config --global user.email "anemia004@users.noreply.github.com"
+              git config --global color.ui false
+
+              echo "=== Syncing Minimal TWRP 9.0 ==="
+              cd /workspace/twrp
+              repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git -b twrp-9.0
+              repo sync -j$(nproc --all) --no-repo-verify -c --force-sync --no-clone-bundle --no-tags
+
+              echo "=== Placing device tree ==="
+              mkdir -p "/workspace/twrp/$(dirname "$DEVICE_PATH")"
+              rm -rf "/workspace/twrp/$DEVICE_PATH"
+              cp -a /workspace/dt_source "/workspace/twrp/$DEVICE_PATH"
+
+              echo "=== Checking mkbootimg --dt support ==="
+              grep -rn -e "--dt" /workspace/twrp/system/core/mkbootimg/ /workspace/twrp/build/ 2>/dev/null | head -n 10 || echo "WARNING: --dt not found in mkbootimg search"
+
+              echo "=== Compiling recoveryimage ==="
+              cd /workspace/twrp
+              set +u
+              export ALLOW_MISSING_DEPENDENCIES=true
+              export LC_ALL="C"
+              source build/envsetup.sh
+              lunch omni_${DEVICE_CODENAME}-eng
+              mka recoveryimage -j$(nproc --all)
+
+              echo "=== Verifying & copying output ==="
+              OUT_DIR="/workspace/twrp/out/target/product/${DEVICE_CODENAME}"
+              IMG="${OUT_DIR}/recovery.img"
+              if [ ! -f "$IMG" ]; then
+                echo "ERROR: recovery.img not found!"
+                ls -la "$OUT_DIR" || true
+                exit 1
+              fi
+              SIZE=$(stat -c%s "$IMG")
+              echo "Built recovery.img size: ${SIZE} bytes (Limit: ${MAX_RECOVERY_BYTES} bytes)"
+              echo -n "Tail 16 bytes: "
+              tail -c 16 "$IMG"
+              echo ""
+              echo -n "Header dt_size (bytes): "
+              od -An -j40 -N4 -tu4 "$IMG"
+              if [ "$SIZE" -gt "$MAX_RECOVERY_BYTES" ]; then
+                echo "ERROR: recovery.img exceeds 20 MB RECOVERY partition!"
+                exit 1
+              fi
+              cp "$IMG" /workspace/out_artifacts/recovery.img
+              chmod -R a+rX /workspace/out_artifacts
+            '
+
+      - name: Upload recovery.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-9.0-j2xlte-recovery
+          path: out_artifacts/
+
       - name: Package .img, .tar, and .tar.md5
         id: pkg
         run: |
@@ -30,7 +141,7 @@ on:
 
       - name: Create GitHub Release
         if: contains(github.event.head_commit.message, ':release')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.pkg.outputs.tag }}
           name: "TWRP 3.7 for j2xlte (${{ steps.pkg.outputs.tag }})"
