@@ -87,7 +87,8 @@ TW_EXCLUDE_TWRPAPP      := true
 TW_EXCLUDE_SUPERSU      := true
 TW_CUSTOM_CPU_TEMP_PATH := "/sys/class/thermal/thermal_zone1/temp"
 
-TW_FORCE_USE_BUSYBOX     := true
+# TW_FORCE_USE_BUSYBOX := true
+TW_USE_TOOLBOX := true
 RECOVERY_SDCARD_ON_DATA := true
 TW_INCLUDE_CRYPTO       := true
 BOARD_RECOVERY_SWIPE    := true
