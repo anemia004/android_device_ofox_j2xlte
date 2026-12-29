@@ -2,7 +2,7 @@
 # system.prop for J210F
 #
 
-ro.product.model=SM-J210f
+ro.product.model=SM-J210F
 ro.product.brand=samsung
 ro.product.name=j2xltedd
 ro.product.device=j2xlte
