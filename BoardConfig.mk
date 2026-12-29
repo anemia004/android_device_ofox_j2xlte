@@ -50,7 +50,7 @@ TARGET_GLOBAL_CFLAGS      += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
 TARGET_GLOBAL_CPPFLAGS    += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
 
 # Assert
-TARGET_OTA_ASSERT_DEVICE        := j2xlte,j2xltedd
+TARGET_OTA_ASSERT_DEVICE        := j2xlte,j2xltedd,j3xlte,j3xnlte
 BOARD_HAS_NO_SELECT_BUTTON      := true
 TARGET_USE_CUSTOM_LUN_FILE_PATH := "/sys/devices/20200000.usb/gadget/lun0/file"
 
@@ -95,3 +95,13 @@ BOARD_RECOVERY_SWIPE    := true
 BOARD_HAS_NO_MISC_PARTITION := true
 TARGET_RECOVERY_FSTAB       := device/samsung/j2xlte/recovery.fstab
 TW_EXCLUDE_DEFAULT_USB_INIT := true
+
+# Exact Partition Sizes (20 MB)
+BOARD_BOOTIMAGE_PARTITION_SIZE     := 20971520
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := 20971520
+
+# Compress ramdisk with LZMA so OrangeFox fits under 20 MB
+BOARD_RAMDISK_USE_LZMA := true
+
+# Disable unneeded NTFS-3G binary to save space
+TW_INCLUDE_NTFS_3G := false

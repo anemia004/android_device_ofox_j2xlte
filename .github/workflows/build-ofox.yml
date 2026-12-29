@@ -1,0 +1,87 @@
+name: Build OrangeFox (j2xlte)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:20.04
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      DEVICE_CODENAME: j2xlte
+      DEVICE_PATH: device/samsung/j2xlte
+      MAX_RECOVERY_BYTES: 20971520
+
+    steps:
+      - name: Maximize runner disk space
+        run: |
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools xsltproc zip zlib1g-dev python2 python3 \
+            openjdk-8-jdk ca-certificates cpio xz-utils lzma
+          ln -sf /usr/bin/python2 /usr/bin/python
+          curl -sL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          chmod a+x /usr/local/bin/repo
+          git config --global user.name "anemia004"
+          git config --global user.email "anemia004@users.noreply.github.com"
+          git config --global color.ui false
+
+      - name: Checkout Device Tree
+        uses: actions/checkout@v4
+        with:
+          path: dt_source
+
+      - name: Sync OrangeFox fox_9.0 Manifest
+        run: |
+          mkdir -p /workspace/ofox
+          cd /workspace/ofox
+          repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_9.0
+          repo sync -j$(nproc --all) --no-repo-verify -c --force-sync --no-clone-bundle --no-tags
+
+      - name: Place Device Tree into Source
+        run: |
+          mkdir -p /workspace/ofox/$(dirname "$DEVICE_PATH")
+          cp -r "$GITHUB_WORKSPACE/dt_source" "/workspace/ofox/$DEVICE_PATH"
+
+      - name: Compile OrangeFox recoveryimage
+        run: |
+          cd /workspace/ofox
+          set +u
+          source build/envsetup.sh
+          lunch omni_${DEVICE_CODENAME}-eng
+          mka recoveryimage -j$(nproc --all)
+
+      - name: Verify Size & Collect Output
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out_artifacts"
+          OUT_DIR="/workspace/ofox/out/target/product/${DEVICE_CODENAME}"
+          IMG="${OUT_DIR}/recovery.img"
+          if [ ! -f "$IMG" ]; then
+            echo "ERROR: recovery.img not found!"
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$IMG")
+          echo "Built recovery.img size: ${SIZE} bytes (Limit: ${MAX_RECOVERY_BYTES} bytes)"
+          if [ "$SIZE" -gt "$MAX_RECOVERY_BYTES" ]; then
+            echo "ERROR: recovery.img exceeds 20 MB RECOVERY partition!"
+            exit 1
+          fi
+          cp "$IMG" "$GITHUB_WORKSPACE/out_artifacts/recovery.img"
+          cp "${OUT_DIR}"/OrangeFox-*.zip "$GITHUB_WORKSPACE/out_artifacts/" 2>/dev/null || true
+
+      - name: Upload recovery.img Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-j2xlte-recovery
+          path: out_artifacts/
