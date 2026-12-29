@@ -46,8 +46,8 @@ BOARD_NO_CHARGER_LED             := true
 # Platform
 TARGET_BOARD_PLATFORM     := sc8830
 TARGET_BOARD_PLATFORM_GPU := mali-400mp
-TARGET_GLOBAL_CFLAGS      += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
-TARGET_GLOBAL_CPPFLAGS    += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
+# TARGET_GLOBAL_CFLAGS      += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
+# TARGET_GLOBAL_CPPFLAGS    += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
 
 # Assert
 TARGET_OTA_ASSERT_DEVICE        := j2xlte,j2xltedd,j3xlte,j3xnlte
