@@ -52,7 +52,7 @@ TARGET_BOARD_PLATFORM_GPU := mali-400mp
 # Assert
 TARGET_OTA_ASSERT_DEVICE        := j2xlte,j2xltedd,j3xlte,j3xnlte
 BOARD_HAS_NO_SELECT_BUTTON      := true
-TARGET_USE_CUSTOM_LUN_FILE_PATH := "/sys/devices/20200000.usb/gadget/lun0/file"
+TARGET_USE_CUSTOM_LUN_FILE_PATH := "/sys/devices/20200000.usb/gadget/lun%d/file"
 
 # File systems
 BOARD_HAS_LARGE_FILESYSTEM           := true
