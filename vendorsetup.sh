@@ -28,11 +28,11 @@ if [ "$1" = "$FDEVICE" -o "$FOX_BUILD_DEVICE" = "$FDEVICE" ]; then
     export OF_MAINTAINER="anemia004"
     export FOX_VERSION="R11.1"
     export FOX_BUILD_TYPE="Unofficial"
-    export OF_TARGET_DEVICES="j2xlte,SM-J210F"
+    export OF_TARGET_DEVICES="j2xlte,j2xltedd,j3xlte,j3xnlte,SM-J210F"
     export TARGET_DEVICE_ALT="SM-J210F"
 
-    # Display & hardware buttons (540x960 qHD Super AMOLED, dark theme default)
-    export OF_SCREEN_H=960
+    # Display & hardware buttons (720x1280 HD Super AMOLED, dark theme default)
+    export OF_SCREEN_H=1280
     export OF_STATUS_H=48
     export OF_ALLOW_DISABLE_NAVBAR=0
 
