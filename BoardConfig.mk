@@ -46,8 +46,6 @@ BOARD_NO_CHARGER_LED             := true
 # Platform
 TARGET_BOARD_PLATFORM     := sc8830
 TARGET_BOARD_PLATFORM_GPU := mali-400mp
-# TARGET_GLOBAL_CFLAGS      += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
-# TARGET_GLOBAL_CPPFLAGS    += -mtune=cortex-a7 -mfpu=neon -mfloat-abi=softfp
 
 # Assert
 TARGET_OTA_ASSERT_DEVICE        := j2xlte,j2xltedd,j3xlte,j3xnlte
@@ -62,7 +60,7 @@ TARGET_USERIMAGES_USE_EXT4           := true
 TARGET_USERIMAGES_USE_F2FS           := true
 BOARD_SUPPRESS_SECURE_ERASE          := true
 
-# TWRP Configuration
+# Recovery / OrangeFox Configuration
 TW_THEME          := portrait_hdpi
 TW_DEVICE_VERSION := anemia004
 TW_MTP_DEVICE     := "/dev/mtp_usb"
@@ -87,8 +85,7 @@ TW_EXCLUDE_TWRPAPP      := true
 TW_EXCLUDE_SUPERSU      := true
 TW_CUSTOM_CPU_TEMP_PATH := "/sys/class/thermal/thermal_zone1/temp"
 
-# TW_FORCE_USE_BUSYBOX := true
-TW_USE_TOOLBOX := true
+TW_USE_TOOLBOX          := true
 RECOVERY_SDCARD_ON_DATA := true
 TW_INCLUDE_CRYPTO       := true
 BOARD_RECOVERY_SWIPE    := true
@@ -101,12 +98,11 @@ TW_EXCLUDE_DEFAULT_USB_INIT := true
 BOARD_BOOTIMAGE_PARTITION_SIZE     := 20971520
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 20971520
 
-# Compress ramdisk with LZMA so OrangeFox fits under 20 MB
-BOARD_RAMDISK_USE_LZMA := true
-
-# Disable unneeded NTFS-3G binary to save space
-TW_INCLUDE_NTFS_3G := false
+# Safe trims (English only, no dynamic partitions, no NTFS-3G)
+TW_EXTRA_LANGUAGES :=
+TW_INCLUDE_NTFS_3G :=
+TW_EXCLUDE_LPDUMP  := true
 
 # Touchscreen fixes for sec_touchscreen (ABS_MT_TOUCH_MAJOR=0 on touch-down)
 TW_IGNORE_MAJOR_AXIS_0 := true
-TW_INPUT_BLACKLIST := "accelerometer_sensor"
+TW_INPUT_BLACKLIST     := "accelerometer_sensor"
