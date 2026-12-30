@@ -6,8 +6,8 @@ $(call inherit-product-if-exists, build/target/product/languages_small.mk)
 
 PRODUCT_COPY_FILES += \
     device/samsung/j2xlte/prebuilt/zImage:kernel \
-    device/samsung/j2xlte/recovery.fstab:recovery/root/etc/recovery.fstab 
-    
+    device/samsung/j2xlte/recovery.fstab:recovery/root/etc/recovery.fstab
+
 # Device identifier. This must come after all inclusions
 PRODUCT_DEVICE := j2xlte
 PRODUCT_NAME := omni_j2xlte
