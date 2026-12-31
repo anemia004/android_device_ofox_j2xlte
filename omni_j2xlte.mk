@@ -17,3 +17,9 @@ PRODUCT_MANUFACTURER := samsung
 
 PRODUCT_RELEASE_NAME := Samsung Galaxy J2 2016
 TARGET_VENDOR := samsung
+
+# OrangeFox maintainer & build metadata (baked into prop.default)
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.orangefox.maintainer=anemia004 \
+    ro.orangefox.version=R11.1 \
+    ro.orangefox.type=Unofficial
