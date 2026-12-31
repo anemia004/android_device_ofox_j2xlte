@@ -81,13 +81,17 @@ TW_NO_REBOOT_BOOTLOADER := true
 # TW_NO_SCREEN_BLANK      := true
 TW_HAS_DOWNLOAD_MODE    := true
 
-TW_EXCLUDE_TWRPAPP      := true
-TW_EXCLUDE_SUPERSU      := true
-TW_CUSTOM_CPU_TEMP_PATH := "/sys/class/thermal/thermal_zone1/temp"
+TW_EXCLUDE_TWRPAPP           := true
+TW_EXCLUDE_SUPERSU           := true
+TW_EXCLUDE_ENCRYPTED_BACKUPS := true
+TW_EXCLUDE_LPDUMP            := true
+TW_CUSTOM_CPU_TEMP_PATH      := "/sys/class/thermal/thermal_zone1/temp"
 
 TW_USE_TOOLBOX          := true
 RECOVERY_SDCARD_ON_DATA := true
-TW_INCLUDE_CRYPTO       := true
+# TW_INCLUDE_CRYPTO     := true
+# TW_EXTRA_LANGUAGES    := true
+# TW_INCLUDE_NTFS_3G    := true
 BOARD_RECOVERY_SWIPE    := true
 
 BOARD_HAS_NO_MISC_PARTITION := true
@@ -97,11 +101,6 @@ TW_EXCLUDE_DEFAULT_USB_INIT := true
 # Exact Partition Sizes (20 MB)
 BOARD_BOOTIMAGE_PARTITION_SIZE     := 20971520
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 20971520
-
-# Safe trims (English only, no dynamic partitions, no NTFS-3G)
-TW_EXTRA_LANGUAGES :=
-TW_INCLUDE_NTFS_3G :=
-TW_EXCLUDE_LPDUMP  := true
 
 # Touchscreen fixes for sec_touchscreen (ABS_MT_TOUCH_MAJOR=0 on touch-down)
 TW_IGNORE_MAJOR_AXIS_0 := true
