@@ -2,9 +2,23 @@ name: Build OrangeFox R11.1 (j2xlte)
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Create GitHub Release automatically (1.0 -> 1.1 -> 1.2)'
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'release:')
     runs-on: ubuntu-latest
 
     steps:
@@ -185,6 +199,33 @@ jobs:
           mkdir -p /work/fox_9.0/device/samsung/j2xlte
           cp -r /work/device_tmp/. /work/fox_9.0/device/samsung/j2xlte/
 
+          echo "=== 5b. Trimming Extra Theme Fonts (Keep Roboto Regular & Medium Only) ==="
+          while IFS= read -r FONT_FILE; do
+            FONTS_DIR=$(dirname "$FONT_FILE")
+            if [ -f "$FONTS_DIR/Roboto-Regular.ttf" ] && [ -f "$FONTS_DIR/Roboto-Medium.ttf" ]; then
+              echo "Trimming fonts in: $FONTS_DIR"
+              for f in "$FONTS_DIR"/*.ttf; do
+                base=$(basename "$f")
+                if [ "$base" = "Roboto-Regular.ttf" ] || [ "$base" = "Roboto-Medium.ttf" ]; then
+                  continue
+                fi
+                rm -f "$f"
+                case "$base" in
+                  *-Medium.ttf) ln -s "Roboto-Medium.ttf" "$f" ;;
+                  *)            ln -s "Roboto-Regular.ttf" "$f" ;;
+                esac
+              done
+              ls -lh "$FONTS_DIR"/*.ttf
+            fi
+          done < <(find /work/fox_9.0/bootable/recovery /work/fox_9.0/vendor/recovery -type f -name "Chococooky.ttf" 2>/dev/null || true)
+
+          echo "=== 5c. Removing Non-English Language Files (Keep en.xml Only) ==="
+          while IFS= read -r LANG_DIR; do
+            echo "Cleaning languages in: $LANG_DIR"
+            find "$LANG_DIR" -maxdepth 1 -type f -name "*.xml" ! -name "en.xml" -delete
+            ls -lh "$LANG_DIR"
+          done < <(find /work/fox_9.0/bootable/recovery/gui/theme /work/fox_9.0/vendor/recovery -type d \( -name "languages" -o -name "extra-languages" \) 2>/dev/null || true)
+
           echo "=== 6. Building OrangeFox R11.1 (j2xlte) ==="
           cd /work/fox_9.0
           export LC_ALL=C
@@ -210,6 +251,10 @@ jobs:
           set -e
 
           OUT=/work/fox_9.0/out/target/product/j2xlte
+          echo "=== Verifying Fonts & Languages in Built Ramdisk ==="
+          ls -lh "$OUT/recovery/root/twres/fonts" 2>/dev/null || true
+          ls -lh "$OUT/recovery/root/twres/languages" 2>/dev/null || true
+
           if [ "$BUILD_RC" -ne 0 ]; then
             if [ -f "$OUT/ramdisk-recovery.img" ] && [ -f "$OUT/kernel" ]; then
               echo "=== Native recovery.img exceeded 20 MB; inspecting ramdisk & repacking with Zopfli gzip (pigz -11) ==="
@@ -240,7 +285,7 @@ jobs:
             fi
           fi
 
-          echo "=== 7. Size Check & Packaging ==="
+          echo "=== 7. Size Check & Packaging (.img, .tar.md5, and Flashable .zip) ==="
           SIZE=$(stat -c%s "$OUT/recovery.img")
           echo "Built recovery.img size: $SIZE bytes (limit: 20971520 bytes)"
           if [ "$SIZE" -gt 20971520 ]; then
@@ -248,15 +293,43 @@ jobs:
             exit 1
           fi
 
+          echo "Checking for existing OrangeFox flashable zip in $OUT..."
+          ls -lh "$OUT"/*.zip 2>/dev/null || true
+
+          if ! ls "$OUT"/OrangeFox-*.zip >/dev/null 2>&1; then
+            if [ -f /work/fox_9.0/vendor/recovery/OrangeFox.sh ]; then
+              echo "=== Running vendor/recovery/OrangeFox.sh manually ==="
+              cd /work/fox_9.0
+              export OUT="$OUT"
+              export OUT_DIR="/work/fox_9.0/out"
+              export TARGET_DEVICE="j2xlte"
+              export FOX_DEVICE="j2xlte"
+              export FOX_BUILD_DEVICE="j2xlte"
+              export RECOVERY_IMAGE="$OUT/recovery.img"
+              export TARGET_RECOVERY_ROOT_OUT="$OUT/recovery/root"
+              export FOX_VENDOR_PATH="/work/fox_9.0/vendor/recovery"
+              export OF_MAINTAINER="anemia004"
+              export FOX_VERSION="R11.1"
+              export FOX_BUILD_TYPE="Unofficial"
+              export OF_DEFAULT_TIMEZONE="IST-5:30"
+              bash /work/fox_9.0/vendor/recovery/OrangeFox.sh || true
+            else
+              echo "WARNING: /work/fox_9.0/vendor/recovery/OrangeFox.sh not found!"
+            fi
+          fi
+
           mkdir -p /work/release_out
           cp "$OUT/recovery.img" /work/release_out/ofox-R11.1-j2xlte-anemia004.img
           cp "$OUT"/OrangeFox-*.zip /work/release_out/ 2>/dev/null || true
+          cp "$OUT"/*j2xlte*.zip /work/release_out/ 2>/dev/null || true
 
           cd "$OUT"
           tar -H ustar -c recovery.img > ofox-R11.1-j2xlte-anemia004.tar
           md5sum -t ofox-R11.1-j2xlte-anemia004.tar >> ofox-R11.1-j2xlte-anemia004.tar
           mv ofox-R11.1-j2xlte-anemia004.tar /work/release_out/ofox-R11.1-j2xlte-anemia004.tar.md5
           chmod -R a+rX /work/release_out
+
+          echo "=== Final Release Files ==="
           ls -lh /work/release_out
           EOF
           chmod +x "$GITHUB_WORKSPACE/run_build.sh"
@@ -270,3 +343,49 @@ jobs:
         with:
           name: OrangeFox-j2xlte
           path: release_out/
+
+      - name: Create GitHub Release (Auto-Increment Version)
+        if: (github.event_name == 'workflow_dispatch' && inputs.release == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, 'release:'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NEXT_TAG=$(python3 - <<'PYEOF'
+          import json, os, re, subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          out = subprocess.check_output(
+              ["gh", "release", "list", "--repo", repo, "--limit", "100", "--json", "tagName"],
+              text=True
+          )
+          tags = [r["tagName"] for r in json.loads(out)]
+
+          parsed = []
+          has_v_prefix = False
+          for t in tags:
+              m = re.fullmatch(r"(v?)(\d+)\.(\d+)", t.strip())
+              if m:
+                  if m.group(1) == "v":
+                      has_v_prefix = True
+                  parsed.append((int(m.group(2)), int(m.group(3))))
+
+          if not parsed:
+              next_ver = "1.0"
+          else:
+              major, minor = max(parsed)
+              next_ver = f"{major}.{minor + 1}"
+
+          print(f"v{next_ver}" if has_v_prefix else next_ver)
+          PYEOF
+          )
+
+          echo "Next release tag: $NEXT_TAG"
+          ls -lh release_out/
+
+          gh release create "$NEXT_TAG" release_out/* \
+            --repo "${{ github.repository }}" \
+            --title "OrangeFox R11.1 (j2xlte) - $NEXT_TAG" \
+            --notes "Automated OrangeFox Recovery R11.1 (Unofficial) build for Samsung Galaxy J2 2016 (j2xlte / SM-J210F) by anemia004.
+
+          - Native 16:9 UI scaling (720x1280)
+          - Trimmed fonts (Roboto Regular/Medium) & English-only languages to fit under 20 MB
+          - Includes App Manager, Bash, Magiskboot, and flashable ZIP / IMG / Odin tar.md5"
