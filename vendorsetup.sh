@@ -5,11 +5,14 @@
 FDEVICE="j2xlte"
 
 if [ "$1" = "$FDEVICE" ] || [ "$FOX_BUILD_DEVICE" = "$FDEVICE" ] || [ -z "$FOX_BUILD_DEVICE" ]; then
+    # Required by OrangeFox.sh to build recovery.img + flashable .zip
+    export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+    export FOX_R11=1
+
     # Maintainer & build metadata
     export OF_MAINTAINER="anemia004"
     export FOX_VERSION="R11.1"
     export FOX_BUILD_TYPE="Unofficial"
-    export FOX_R11=1
     export OF_DEFAULT_TIMEZONE="IST-5:30"
     export TW_DEFAULT_LANGUAGE="en"
 
@@ -31,7 +34,7 @@ if [ "$1" = "$FDEVICE" ] || [ "$FOX_BUILD_DEVICE" = "$FDEVICE" ] || [ -z "$FOX_B
     export FOX_ENABLE_APP_MANAGER=0
     export FOX_REMOVE_AAPT=1
 
-    # Keep AromaFM & essential recovery binaries
+    # Recovery tools & features (fits cleanly under 20 MB with aapt removed)
     export FOX_DELETE_AROMAFM=0
     export FOX_USE_BASH_SHELL=1
     export FOX_ASH_IS_BASH=1
@@ -40,7 +43,9 @@ if [ "$1" = "$FDEVICE" ] || [ "$FOX_BUILD_DEVICE" = "$FDEVICE" ] || [ -z "$FOX_B
     export FOX_USE_SED_BINARY=1
     export FOX_USE_XZ_UTILS=1
     export FOX_REPLACE_BUSYBOX_PS=1
-    export FOX_USE_NANO_EDITOR=0
+    export FOX_USE_NANO_EDITOR=1
+    export OF_FLASHLIGHT_ENABLE=1
+    export FOX_ADVANCED_SECURITY=1
 
     # Magiskboot & legacy Samsung/Android 7-9 compatibility
     export OF_USE_MAGISKBOOT=1
