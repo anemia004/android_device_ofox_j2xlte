@@ -49,6 +49,10 @@ jobs:
           git config --global user.email "anemia004@users.noreply.github.com"
           git config --global --add safe.directory '*'
           git config --global color.ui false
+          git config --global url."https://gitlab.com/".insteadOf "git@gitlab.com:"
+          git config --global url."https://gitlab.com/".insteadOf "ssh://git@gitlab.com/"
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
 
           echo "=== 2. Init Official OrangeFox fox_9.0 Manifest ==="
           mkdir -p /work/fox_9.0
@@ -166,6 +170,7 @@ jobs:
 
           echo "=== 5. Pre-Flight Check (Theme & Device Tree) ==="
           if [ -f /work/fox_9.0/bootable/recovery/.gitmodules ]; then
+            git -C /work/fox_9.0/bootable/recovery submodule sync --recursive
             git -C /work/fox_9.0/bootable/recovery submodule update --init --recursive
           fi
           ls -la /work/fox_9.0/bootable/recovery/gui/theme/
@@ -191,7 +196,11 @@ jobs:
             echo "ERROR: lunch failed with code $LUNCH_RC"
             exit "$LUNCH_RC"
           fi
-          mka recoveryimage -j$(nproc)
+          if type mka >/dev/null 2>&1; then
+            mka recoveryimage -j$(nproc)
+          else
+            make -j$(nproc) recoveryimage
+          fi
 
           echo "=== 7. Size Check & Packaging ==="
           OUT=/work/fox_9.0/out/target/product/j2xlte
