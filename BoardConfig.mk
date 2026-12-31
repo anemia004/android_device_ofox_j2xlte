@@ -105,3 +105,9 @@ BOARD_RECOVERYIMAGE_PARTITION_SIZE := 20971520
 # Touchscreen fixes for sec_touchscreen (ABS_MT_TOUCH_MAJOR=0 on touch-down)
 TW_IGNORE_MAJOR_AXIS_0 := true
 TW_INPUT_BLACKLIST     := "accelerometer_sensor"
+
+# OrangeFox Maintainer, Version & Timezone metadata
+OF_MAINTAINER       := anemia004
+FOX_VERSION         := R11.1
+FOX_BUILD_TYPE      := Unofficial
+OF_DEFAULT_TIMEZONE := IST-5:30
