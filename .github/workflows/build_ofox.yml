@@ -49,10 +49,10 @@ jobs:
           git config --global user.email "anemia004@users.noreply.github.com"
           git config --global --add safe.directory '*'
           git config --global color.ui false
-          git config --global url."https://gitlab.com/".insteadOf "git@gitlab.com:"
-          git config --global url."https://gitlab.com/".insteadOf "ssh://git@gitlab.com/"
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://gitlab.com/".insteadOf "git@gitlab.com:"
+          git config --global --add url."https://gitlab.com/".insteadOf "ssh://git@gitlab.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+          git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/"
 
           echo "=== 2. Init Official OrangeFox fox_9.0 Manifest ==="
           mkdir -p /work/fox_9.0
@@ -170,8 +170,13 @@ jobs:
 
           echo "=== 5. Pre-Flight Check (Theme & Device Tree) ==="
           if [ -f /work/fox_9.0/bootable/recovery/.gitmodules ]; then
+            sed -i \
+              -e 's|git@gitlab.com:|https://gitlab.com/|g' \
+              -e 's|ssh://git@gitlab.com/|https://gitlab.com/|g' \
+              -e 's|git@github.com:|https://github.com/|g' \
+              /work/fox_9.0/bootable/recovery/.gitmodules
             git -C /work/fox_9.0/bootable/recovery submodule sync --recursive
-            git -C /work/fox_9.0/bootable/recovery submodule update --init --recursive
+            GIT_TERMINAL_PROMPT=0 git -C /work/fox_9.0/bootable/recovery submodule update --init --recursive
           fi
           ls -la /work/fox_9.0/bootable/recovery/gui/theme/
           if [ ! -f /work/fox_9.0/bootable/recovery/gui/theme/portrait_hdpi/ui.xml ]; then
