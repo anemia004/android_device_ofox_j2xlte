@@ -6,103 +6,220 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
-    defaults:
-      run:
-        shell: bash
 
     steps:
-      - name: Free Runner Disk Space
+      - name: Free Real Host Disk Space
         run: |
-          rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /usr/local/.ghcup
           df -h
 
-      - name: Install Build Dependencies
-        env:
-          DEBIAN_FRONTEND: noninteractive
+      - name: Checkout j2xlte Device Tree
+        uses: actions/checkout@v4
+        with:
+          path: device_tmp
+
+      - name: Prepare Ubuntu 22.04 Build Script
         run: |
+          cat <<'EOF' > "$GITHUB_WORKSPACE/run_build.sh"
+          #!/usr/bin/env bash
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+
+          echo "=== 1. Installing Dependencies ==="
           apt-get update
           apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
             lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
-            squashfs-tools xsltproc zip unzip zlib1g-dev python-is-python3 \
-            python3 cpio aria2 locales file
-          locale-gen en_US.UTF-8
-          update-locale LANG=en_US.UTF-8
-          locale -a
+            squashfs-tools xsltproc zip unzip zlib1g-dev python2 python3 \
+            cpio aria2 locales file gawk xz-utils zstd lz4 wget openjdk-8-jdk
 
-      - name: Configure Git & Repo
-        run: |
+          locale-gen en_US.UTF-8
+          if [ -x /usr/bin/python2 ]; then
+            ln -sf /usr/bin/python2 /usr/bin/python
+          fi
+          python --version
+          python3 --version
+
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > /usr/local/bin/repo
+          chmod a+x /usr/local/bin/repo
+
           git config --global user.name "anemia004"
           git config --global user.email "anemia004@users.noreply.github.com"
           git config --global --add safe.directory '*'
-          mkdir -p ~/bin
-          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
-          chmod a+x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
+          git config --global color.ui false
 
-      - name: Sync Base TWRP 9.0 & Overlay OrangeFox
-        run: |
-          mkdir -p ~/fox_9.0
-          cd ~/fox_9.0
-          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git -b twrp-9.0
-          repo sync --no-repo-verify -c -j$(nproc) --no-clone-bundle --no-tags --force-sync
+          echo "=== 2. Init Official OrangeFox fox_9.0 Manifest ==="
+          mkdir -p /work/fox_9.0
+          cd /work/fox_9.0
+          python3 /usr/local/bin/repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_9.0
 
-          rm -rf ~/fox_9.0/bootable/recovery ~/fox_9.0/vendor/recovery
+          echo "=== 3. Patching the 3 Broken Upstream Manifest Refs ==="
+          rm -rf /tmp/twrp_manifest
+          git clone --depth=1 -b twrp-9.0 https://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git /tmp/twrp_manifest
 
-          # Clone OrangeFox Recovery (prefer fox_9.0, fallback to default branch)
-          if git ls-remote --exit-code --heads https://gitlab.com/OrangeFox/bootable/Recovery.git fox_9.0 >/dev/null 2>&1; then
-            git clone --depth=1 -b fox_9.0 https://gitlab.com/OrangeFox/bootable/Recovery.git ~/fox_9.0/bootable/recovery
-          else
-            echo "Available bootable/Recovery branches:"
-            git ls-remote --heads https://gitlab.com/OrangeFox/bootable/Recovery.git
-            git clone --depth=1 https://gitlab.com/OrangeFox/bootable/Recovery.git ~/fox_9.0/bootable/recovery
+          python3 - <<'PYEOF'
+          import os, subprocess, xml.etree.ElementTree as ET
+          from urllib.parse import urljoin
+
+          def normalize_fetch(fetch, manifest_url):
+              base = manifest_url.removesuffix(".git") + "/"
+              resolved = urljoin(base, fetch)
+              return resolved if resolved.endswith("/") else resolved + "/"
+
+          def load_manifest(manifest_dir, manifest_url):
+              remotes = {}
+              remote_revs = {}
+              projects = {}
+              default_remote = None
+              default_rev = None
+              visited = set()
+
+              def parse_file(rel_path):
+                  full = os.path.join(manifest_dir, rel_path)
+                  if full in visited or not os.path.exists(full):
+                      return
+                  visited.add(full)
+                  root = ET.parse(full).getroot()
+                  nonlocal default_remote, default_rev
+                  for el in root:
+                      if el.tag == "include" and el.get("name"):
+                          parse_file(el.get("name"))
+                      elif el.tag == "remote":
+                          rname = el.get("name")
+                          remotes[rname] = normalize_fetch(el.get("fetch", "."), manifest_url)
+                          if el.get("revision"):
+                              remote_revs[rname] = el.get("revision")
+                      elif el.tag == "default":
+                          if el.get("remote"):
+                              default_remote = el.get("remote")
+                          if el.get("revision"):
+                              default_rev = el.get("revision")
+                      elif el.tag == "project":
+                          name = el.get("name")
+                          path = el.get("path") or name
+                          rem = el.get("remote") or default_remote
+                          rev = el.get("revision") or remote_revs.get(rem) or default_rev
+                          projects[path] = {
+                              "name": name,
+                              "path": path,
+                              "fetch": remotes.get(rem, ""),
+                              "revision": rev,
+                          }
+                      elif el.tag == "remove-project":
+                          rname = el.get("name")
+                          for k in [k for k, v in projects.items() if v["name"] == rname]:
+                              del projects[k]
+
+              parse_file("default.xml")
+              return projects
+
+          fox_projects = load_manifest("/work/fox_9.0/.repo/manifests", "https://gitlab.com/OrangeFox/Manifest.git")
+          twrp_projects = load_manifest("/tmp/twrp_manifest", "https://github.com/minimal-manifest-twrp/platform_manifest_twrp_omni.git")
+
+          lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
+
+          # Fix frameworks/base and system/core using verified twrp-9.0 refs
+          for idx, path in enumerate(["frameworks/base", "system/core"]):
+              if path in fox_projects and path in twrp_projects:
+                  fp = fox_projects[path]
+                  tp = twrp_projects[path]
+                  rem_name = f"twrp_fix_{idx}"
+                  lines.append(f'  <remove-project name="{fp["name"]}" />')
+                  lines.append(f'  <remote name="{rem_name}" fetch="{tp["fetch"]}" />')
+                  lines.append(f'  <project path="{path}" name="{tp["name"]}" remote="{rem_name}" revision="{tp["revision"]}" />')
+
+          # Fix vendor/recovery by querying its actual live branches
+          vr = fox_projects.get("vendor/recovery")
+          if vr:
+              repo_url = vr["fetch"] + vr["name"]
+              out = subprocess.check_output(["git", "ls-remote", "--heads", repo_url], text=True)
+              heads = [line.split("refs/heads/", 1)[1].strip() for line in out.splitlines() if "refs/heads/" in line]
+              sym = subprocess.check_output(["git", "ls-remote", "--symref", repo_url, "HEAD"], text=True)
+              default_branch = None
+              for line in sym.splitlines():
+                  if line.startswith("ref: refs/heads/"):
+                      default_branch = line.split("refs/heads/", 1)[1].split()[0].strip()
+              chosen = None
+              for cand in ["fox_9.0", "fox_10.0", "fox_11.0", "main", default_branch]:
+                  if cand and cand in heads:
+                      chosen = cand
+                      break
+              if not chosen and heads:
+                  chosen = heads[0]
+              print(f"vendor/recovery URL={repo_url} available={heads} chosen={chosen}")
+              lines.append(f'  <remove-project name="{vr["name"]}" />')
+              lines.append(f'  <remote name="fox_vendor_fix" fetch="{vr["fetch"]}" />')
+              lines.append(f'  <project path="vendor/recovery" name="{vr["name"]}" remote="fox_vendor_fix" revision="{chosen}" />')
+
+          lines.append('</manifest>')
+          os.makedirs("/work/fox_9.0/.repo/local_manifests", exist_ok=True)
+          out_path = "/work/fox_9.0/.repo/local_manifests/fix.xml"
+          with open(out_path, "w") as f:
+              f.write("\n".join(lines) + "\n")
+          print("Generated fix.xml:\n" + "\n".join(lines))
+          PYEOF
+
+          echo "=== 4. Syncing OrangeFox fox_9.0 Tree ==="
+          python3 /usr/local/bin/repo sync --no-repo-verify -c -j$(nproc) --no-clone-bundle --no-tags --force-sync
+
+          echo "=== 5. Pre-Flight Check (Theme & Device Tree) ==="
+          if [ -f /work/fox_9.0/bootable/recovery/.gitmodules ]; then
+            git -C /work/fox_9.0/bootable/recovery submodule update --init --recursive
+          fi
+          ls -la /work/fox_9.0/bootable/recovery/gui/theme/
+          if [ ! -f /work/fox_9.0/bootable/recovery/gui/theme/portrait_hdpi/ui.xml ]; then
+            echo "ERROR: portrait_hdpi/ui.xml is missing!"
+            exit 1
           fi
 
-          # Clone OrangeFox Vendor (prefer fox_9.0, fallback to main/default branch)
-          if git ls-remote --exit-code --heads https://gitlab.com/OrangeFox/vendor/recovery.git fox_9.0 >/dev/null 2>&1; then
-            git clone --depth=1 -b fox_9.0 https://gitlab.com/OrangeFox/vendor/recovery.git ~/fox_9.0/vendor/recovery
-          else
-            git clone --depth=1 -b main https://gitlab.com/OrangeFox/vendor/recovery.git ~/fox_9.0/vendor/recovery
-          fi
+          mkdir -p /work/fox_9.0/device/samsung/j2xlte
+          cp -r /work/device_tmp/. /work/fox_9.0/device/samsung/j2xlte/
 
-      - name: Clone j2xlte Device Tree
-        uses: actions/checkout@v4
-        with:
-          path: device_tmp
-
-      - name: Place Device Tree & Build
-        run: |
-          mkdir -p ~/fox_9.0/device/samsung/j2xlte
-          cp -r device_tmp/. ~/fox_9.0/device/samsung/j2xlte/
-          cd ~/fox_9.0
-          export LANG=en_US.UTF-8
-          source build/envsetup.sh
+          echo "=== 6. Building OrangeFox R11.1 (j2xlte) ==="
+          cd /work/fox_9.0
+          export LC_ALL=C
           export ALLOW_MISSING_DEPENDENCIES=true
           export FOX_BUILD_DEVICE="j2xlte"
+          set +e
+          source build/envsetup.sh
           lunch omni_j2xlte-eng
+          LUNCH_RC=$?
+          set -e
+          if [ "$LUNCH_RC" -ne 0 ]; then
+            echo "ERROR: lunch failed with code $LUNCH_RC"
+            exit "$LUNCH_RC"
+          fi
           mka recoveryimage -j$(nproc)
 
-      - name: Verify Size & Package Odin .tar.md5
-        run: |
-          OUT=~/fox_9.0/out/target/product/j2xlte
+          echo "=== 7. Size Check & Packaging ==="
+          OUT=/work/fox_9.0/out/target/product/j2xlte
           SIZE=$(stat -c%s "$OUT/recovery.img")
           echo "Built recovery.img size: $SIZE bytes (limit: 20971520 bytes)"
           if [ "$SIZE" -gt 20971520 ]; then
             echo "ERROR: recovery.img exceeds 20 MB mmcblk0p21 partition!"
+            echo "Top 20 largest items in recovery ramdisk:"
+            du -sh "$OUT/recovery/root"/* "$OUT/recovery/root/sbin"/* "$OUT/recovery/root/system"/* 2>/dev/null | sort -rh | head -n 20 || true
             exit 1
           fi
 
-          mkdir -p release_out
-          cp "$OUT/recovery.img" release_out/ofox-R11.1-j2xlte-anemia004.img
-          cp "$OUT"/OrangeFox-*.zip release_out/ || true
+          mkdir -p /work/release_out
+          cp "$OUT/recovery.img" /work/release_out/ofox-R11.1-j2xlte-anemia004.img
+          cp "$OUT"/OrangeFox-*.zip /work/release_out/ 2>/dev/null || true
 
           cd "$OUT"
           tar -H ustar -c recovery.img > ofox-R11.1-j2xlte-anemia004.tar
           md5sum -t ofox-R11.1-j2xlte-anemia004.tar >> ofox-R11.1-j2xlte-anemia004.tar
-          mv ofox-R11.1-j2xlte-anemia004.tar "$GITHUB_WORKSPACE/release_out/ofox-R11.1-j2xlte-anemia004.tar.md5"
+          mv ofox-R11.1-j2xlte-anemia004.tar /work/release_out/ofox-R11.1-j2xlte-anemia004.tar.md5
+          chmod -R a+rX /work/release_out
+          ls -lh /work/release_out
+          EOF
+          chmod +x "$GITHUB_WORKSPACE/run_build.sh"
+
+      - name: Run Build Inside Ubuntu 22.04 Container
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" ubuntu:22.04 bash /work/run_build.sh
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
