@@ -33,7 +33,7 @@ jobs:
             lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
             squashfs-tools xsltproc zip unzip zlib1g-dev python2 python3 \
-            cpio aria2 locales file gawk xz-utils zstd lz4 wget openjdk-8-jdk
+            cpio aria2 locales file gawk xz-utils zstd lz4 wget openjdk-8-jdk pigz
 
           locale-gen en_US.UTF-8
           if [ -x /usr/bin/python2 ]; then
@@ -124,7 +124,6 @@ jobs:
 
           lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<manifest>']
 
-          # Fix frameworks/base and system/core using verified twrp-9.0 refs
           for idx, path in enumerate(["frameworks/base", "system/core"]):
               if path in fox_projects and path in twrp_projects:
                   fp = fox_projects[path]
@@ -134,7 +133,6 @@ jobs:
                   lines.append(f'  <remote name="{rem_name}" fetch="{tp["fetch"]}" />')
                   lines.append(f'  <project path="{path}" name="{tp["name"]}" remote="{rem_name}" revision="{tp["revision"]}" />')
 
-          # Fix vendor/recovery by querying its actual live branches
           vr = fox_projects.get("vendor/recovery")
           if vr:
               repo_url = vr["fetch"] + vr["name"]
@@ -201,20 +199,52 @@ jobs:
             echo "ERROR: lunch failed with code $LUNCH_RC"
             exit "$LUNCH_RC"
           fi
+
+          set +e
           if type mka >/dev/null 2>&1; then
             mka recoveryimage -j$(nproc)
           else
             make -j$(nproc) recoveryimage
           fi
+          BUILD_RC=$?
+          set -e
+
+          OUT=/work/fox_9.0/out/target/product/j2xlte
+          if [ "$BUILD_RC" -ne 0 ]; then
+            if [ -f "$OUT/ramdisk-recovery.img" ] && [ -f "$OUT/kernel" ]; then
+              echo "=== Native recovery.img exceeded 20 MB; inspecting ramdisk & repacking with Zopfli gzip (pigz -11) ==="
+              echo "Top 20 largest files in recovery/root:"
+              find "$OUT/recovery/root" -type f -exec du -h {} + 2>/dev/null | sort -rh | head -n 20 || true
+              gzip -dc "$OUT/ramdisk-recovery.img" | pigz -11 > "$OUT/ramdisk-recovery-zopfli.img"
+              /work/fox_9.0/out/host/linux-x86/bin/mkbootimg \
+                --kernel "$OUT/kernel" \
+                --ramdisk "$OUT/ramdisk-recovery-zopfli.img" \
+                --cmdline "console=ttyS1,115200n8" \
+                --base 0x00000000 \
+                --pagesize 2048 \
+                --kernel_offset 0x00008000 \
+                --ramdisk_offset 0x01000000 \
+                --tags_offset 0x00000100 \
+                --dt /work/fox_9.0/device/samsung/j2xlte/prebuilt/dt.img \
+                --output "$OUT/recovery.img"
+              printf "SEANDROIDENFORCE" >> "$OUT/recovery.img"
+              NEW_SIZE=$(stat -c%s "$OUT/recovery.img")
+              echo "Zopfli-repacked recovery.img size: $NEW_SIZE / 20971520 bytes"
+              if [ "$NEW_SIZE" -gt 20971520 ]; then
+                echo "ERROR: Still exceeds 20 MB even after Zopfli gzip!"
+                exit 1
+              fi
+            else
+              echo "ERROR: Build failed before ramdisk-recovery.img was created (exit $BUILD_RC)"
+              exit "$BUILD_RC"
+            fi
+          fi
 
           echo "=== 7. Size Check & Packaging ==="
-          OUT=/work/fox_9.0/out/target/product/j2xlte
           SIZE=$(stat -c%s "$OUT/recovery.img")
           echo "Built recovery.img size: $SIZE bytes (limit: 20971520 bytes)"
           if [ "$SIZE" -gt 20971520 ]; then
             echo "ERROR: recovery.img exceeds 20 MB mmcblk0p21 partition!"
-            echo "Top 20 largest items in recovery ramdisk:"
-            du -sh "$OUT/recovery/root"/* "$OUT/recovery/root/sbin"/* "$OUT/recovery/root/system"/* 2>/dev/null | sort -rh | head -n 20 || true
             exit 1
           fi
 
