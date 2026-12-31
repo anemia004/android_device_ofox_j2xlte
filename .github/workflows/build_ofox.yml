@@ -231,6 +231,8 @@ jobs:
           export LC_ALL=C
           export ALLOW_MISSING_DEPENDENCIES=true
           export FOX_BUILD_DEVICE="j2xlte"
+          export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+          export FOX_R11=1
           export FOX_RECOVERY_INSTALL_PARTITION="/dev/block/mmcblk0p21"
           export FOX_ENABLE_APP_MANAGER=0
           export FOX_REMOVE_AAPT=1
@@ -254,15 +256,17 @@ jobs:
           set -e
 
           OUT=/work/fox_9.0/out/target/product/j2xlte
-          echo "=== Verifying Ramdisk (Fonts, Languages, and 32-bit ELF Check) ==="
+          echo "=== Verifying Ramdisk (Fonts, Languages, Tools, and 32-bit ELF Check) ==="
           ls -lh "$OUT/recovery/root/twres/fonts" 2>/dev/null || true
           ls -lh "$OUT/recovery/root/twres/languages" 2>/dev/null || true
+          ls -lh "$OUT/recovery/root/sbin/bash" "$OUT/recovery/root/sbin/nano" "$OUT/recovery/root/sbin/zip" "$OUT/recovery/root/sbin/aapt" 2>/dev/null || true
           echo "Checking /sbin for any incompatible 64-bit ELF binaries:"
           file "$OUT/recovery/root/sbin/"* 2>/dev/null | grep "64-bit" || echo "OK: No 64-bit binaries found in /sbin"
 
           if [ "$BUILD_RC" -ne 0 ]; then
+            echo "=== mka recoveryimage exited with code $BUILD_RC ==="
             if [ -f "$OUT/ramdisk-recovery.img" ] && [ -f "$OUT/kernel" ]; then
-              echo "=== Native recovery.img exceeded 20 MB; repacking with Zopfli gzip (pigz -11) ==="
+              echo "=== Repacking ramdisk with Zopfli gzip (pigz -11) ==="
               echo "Top 20 largest files in recovery/root:"
               find "$OUT/recovery/root" -type f -exec du -h {} + 2>/dev/null | sort -rh | head -n 20 || true
               gzip -dc "$OUT/ramdisk-recovery.img" | pigz -11 > "$OUT/ramdisk-recovery-zopfli.img"
@@ -290,7 +294,11 @@ jobs:
             fi
           fi
 
-          echo "=== 7. Size Check & Packaging (.img, .tar.md5, and Flashable .zip) ==="
+          if ! tail -c 16 "$OUT/recovery.img" | grep -a -q "SEANDROIDENFORCE"; then
+            printf "SEANDROIDENFORCE" >> "$OUT/recovery.img"
+          fi
+
+          echo "=== 7. Size Check & Packaging (.zip, .img, and Odin .tar.md5) ==="
           SIZE=$(stat -c%s "$OUT/recovery.img")
           echo "Built recovery.img size: $SIZE bytes (limit: 20971520 bytes)"
           if [ "$SIZE" -gt 20971520 ]; then
@@ -298,10 +306,10 @@ jobs:
             exit 1
           fi
 
-          echo "Checking for existing OrangeFox flashable zip in $OUT..."
-          ls -lh "$OUT"/*.zip 2>/dev/null || true
+          echo "Checking for existing OrangeFox flashable zip..."
+          find /work/fox_9.0/out -maxdepth 5 -type f -name "*.zip" -exec ls -lh {} + 2>/dev/null || true
 
-          if ! ls "$OUT"/OrangeFox-*.zip >/dev/null 2>&1; then
+          if ! find /work/fox_9.0/out -maxdepth 5 -type f \( -name "OrangeFox-*.zip" -o -name "*j2xlte*.zip" \) | grep -q .; then
             if [ -f /work/fox_9.0/vendor/recovery/OrangeFox.sh ]; then
               echo "=== Running vendor/recovery/OrangeFox.sh manually ==="
               cd /work/fox_9.0
@@ -313,44 +321,75 @@ jobs:
               export RECOVERY_IMAGE="$OUT/recovery.img"
               export TARGET_RECOVERY_ROOT_OUT="$OUT/recovery/root"
               export FOX_VENDOR_PATH="/work/fox_9.0/vendor/recovery"
+              export FOX_USE_TWRP_RECOVERY_IMAGE_BUILDER=1
+              export FOX_R11=1
               export FOX_RECOVERY_INSTALL_PARTITION="/dev/block/mmcblk0p21"
               export FOX_RECOVERY_BOOT_PARTITION="/dev/block/platform/sdio_emmc/by-name/BOOT"
               export FOX_RECOVERY_SYSTEM_PARTITION="/dev/block/platform/sdio_emmc/by-name/SYSTEM"
               export FOX_ENABLE_APP_MANAGER=0
               export FOX_REMOVE_AAPT=1
               export FOX_DELETE_AROMAFM=0
+              export FOX_USE_BASH_SHELL=1
+              export FOX_ASH_IS_BASH=1
+              export FOX_USE_TAR_BINARY=1
+              export FOX_USE_ZIP_BINARY=1
+              export FOX_USE_SED_BINARY=1
+              export FOX_USE_XZ_UTILS=1
+              export FOX_REPLACE_BUSYBOX_PS=1
+              export FOX_USE_NANO_EDITOR=1
+              export OF_FLASHLIGHT_ENABLE=1
+              export FOX_ADVANCED_SECURITY=1
               export OF_MAINTAINER="anemia004"
               export FOX_VERSION="R11.1"
               export FOX_BUILD_TYPE="Unofficial"
               export OF_DEFAULT_TIMEZONE="IST-5:30"
-              bash /work/fox_9.0/vendor/recovery/OrangeFox.sh || true
+              set +e
+              bash /work/fox_9.0/vendor/recovery/OrangeFox.sh 2>&1 | tee /tmp/ofox_zip.log
+              OFOX_RC=${PIPESTATUS[0]}
+              set -e
+              echo "OrangeFox.sh exit code: $OFOX_RC"
             else
-              echo "WARNING: /work/fox_9.0/vendor/recovery/OrangeFox.sh not found!"
+              echo "ERROR: /work/fox_9.0/vendor/recovery/OrangeFox.sh not found!"
+              exit 1
             fi
           fi
 
-          echo "=== Verifying Recovery Partition Path Inside Flashable ZIP ==="
-          for z in "$OUT"/OrangeFox-*.zip; do
-            [ -f "$z" ] || continue
-            TMP_ZIP_DIR=$(mktemp -d)
-            unzip -q "$z" "META-INF/com/google/android/*" -d "$TMP_ZIP_DIR" 2>/dev/null || true
-            for f in "$TMP_ZIP_DIR"/META-INF/com/google/android/update-binary "$TMP_ZIP_DIR"/META-INF/com/google/android/updater-script; do
-              [ -f "$f" ] || continue
-              if grep -q "/dev/block/bootdevice/by-name/recovery" "$f"; then
-                rel="${f#$TMP_ZIP_DIR/}"
-                echo "Patching fallback recovery path in $(basename "$z") -> $rel"
-                sed -i 's|/dev/block/bootdevice/by-name/recovery|/dev/block/mmcblk0p21|g' "$f"
-                (cd "$TMP_ZIP_DIR" && zip -q -u "$z" "$rel")
-              fi
-              grep -n "mmcblk0p21\|bootdevice/by-name/recovery" "$f" | head -n 5 || true
-            done
-            rm -rf "$TMP_ZIP_DIR"
-          done
+          # Re-verify final recovery.img size after OrangeFox.sh
+          SIZE_AFTER=$(stat -c%s "$OUT/recovery.img")
+          echo "Final recovery.img size: $SIZE_AFTER bytes (limit: 20971520 bytes)"
+          if [ "$SIZE_AFTER" -gt 20971520 ]; then
+            echo "ERROR: recovery.img exceeded 20 MB after OrangeFox.sh!"
+            exit 1
+          fi
 
           mkdir -p /work/release_out
           cp "$OUT/recovery.img" /work/release_out/ofox-R11.1-j2xlte-anemia004.img
-          cp "$OUT"/OrangeFox-*.zip /work/release_out/ 2>/dev/null || true
-          cp "$OUT"/*j2xlte*.zip /work/release_out/ 2>/dev/null || true
+
+          FOUND_ZIPS=$( {
+            find /work/fox_9.0/out -maxdepth 5 -type f \( -name "OrangeFox-*.zip" -o -name "*j2xlte*.zip" \) 2>/dev/null
+            find /work/fox_9.0 -maxdepth 2 -type f \( -name "OrangeFox-*.zip" -o -name "*j2xlte*.zip" \) 2>/dev/null
+          } | sort -u || true )
+
+          if [ -n "$FOUND_ZIPS" ]; then
+            while IFS= read -r z; do
+              [ -f "$z" ] || continue
+              echo "=== Verifying Flashable ZIP: $z ==="
+              TMP_ZIP_DIR=$(mktemp -d)
+              unzip -q "$z" "META-INF/com/google/android/*" -d "$TMP_ZIP_DIR" 2>/dev/null || true
+              for f in "$TMP_ZIP_DIR"/META-INF/com/google/android/update-binary "$TMP_ZIP_DIR"/META-INF/com/google/android/updater-script; do
+                [ -f "$f" ] || continue
+                if grep -q "/dev/block/bootdevice/by-name/recovery" "$f"; then
+                  rel="${f#$TMP_ZIP_DIR/}"
+                  echo "Patching fallback recovery path in $(basename "$z") -> $rel"
+                  sed -i 's|/dev/block/bootdevice/by-name/recovery|/dev/block/mmcblk0p21|g' "$f"
+                  (cd "$TMP_ZIP_DIR" && zip -q -u "$z" "$rel")
+                fi
+                grep -n "mmcblk0p21\|bootdevice/by-name/recovery" "$f" | head -n 5 || true
+              done
+              rm -rf "$TMP_ZIP_DIR"
+              cp "$z" /work/release_out/
+            done <<< "$FOUND_ZIPS"
+          fi
 
           cd "$OUT"
           tar -H ustar -c recovery.img > ofox-R11.1-j2xlte-anemia004.tar
@@ -360,6 +399,13 @@ jobs:
 
           echo "=== Final Release Files ==="
           ls -lh /work/release_out
+
+          for ext in zip img tar.md5; do
+            if ! ls /work/release_out/*."$ext" >/dev/null 2>&1; then
+              echo "ERROR: Missing *.$ext artifact in /work/release_out — aborting before release!"
+              exit 1
+            fi
+          done
           EOF
           chmod +x "$GITHUB_WORKSPACE/run_build.sh"
 
@@ -413,7 +459,7 @@ jobs:
           - Native 16:9 UI scaling (720x1280)
           - Fixed flashable ZIP recovery partition target (`/dev/block/mmcblk0p21`)
           - Trimmed fonts (Roboto Regular/Medium) & English-only language to fit cleanly under 20 MB
-          - Includes AromaFM, Bash, Zip, Magiskboot, plus `.zip`, `.img`, and Odin `.tar.md5` packages
+          - Includes AromaFM, Bash, Nano, Zip, Magiskboot, Flashlight toggle, and `.zip` / `.img` / Odin `.tar.md5` packages
           - App Manager disabled (upstream `aapt` prebuilt is 64-bit ELF, incompatible with 32-bit `j2xlte`)
           NOTES
 
