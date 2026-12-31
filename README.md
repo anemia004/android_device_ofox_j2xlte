@@ -40,8 +40,9 @@ Unofficial **OrangeFox R11.1** (`fox_9.0`) recovery and device configuration for
 ---
 
 ## Credits
-* **[@NullCode](https://github.com/NullCode1337)** — Base `j2xlte` device tree ([android_device_twrp_j2xlte](https://github.com/NullCode1337/android_device_twrp_j2xlte))
-* **[anemia004](https://github.com/anemia004)** — OrangeFox R11.1 bring-up, trimming, and `j2xlte` fixes
+* **[@anemia004](https://github.com/anemia004)** — OrangeFox R11.1 device tree, CI build & release pipeline, size trimming, and `j2xlte` fixes
+* **[@NullCode](https://github.com/NullCode1337)** — Original `j2xlte` TWRP reference ([android_device_twrp_j2xlte](https://github.com/NullCode1337/android_device_twrp_j2xlte))
+
 
 ## License
 Licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See the `LICENSE` file for details.
