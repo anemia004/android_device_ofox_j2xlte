@@ -231,6 +231,9 @@ jobs:
           export LC_ALL=C
           export ALLOW_MISSING_DEPENDENCIES=true
           export FOX_BUILD_DEVICE="j2xlte"
+          export FOX_RECOVERY_INSTALL_PARTITION="/dev/block/mmcblk0p21"
+          export FOX_ENABLE_APP_MANAGER=0
+          export FOX_REMOVE_AAPT=1
           set +e
           source build/envsetup.sh
           lunch omni_j2xlte-eng
@@ -251,13 +254,15 @@ jobs:
           set -e
 
           OUT=/work/fox_9.0/out/target/product/j2xlte
-          echo "=== Verifying Fonts & Languages in Built Ramdisk ==="
+          echo "=== Verifying Ramdisk (Fonts, Languages, and 32-bit ELF Check) ==="
           ls -lh "$OUT/recovery/root/twres/fonts" 2>/dev/null || true
           ls -lh "$OUT/recovery/root/twres/languages" 2>/dev/null || true
+          echo "Checking /sbin for any incompatible 64-bit ELF binaries:"
+          file "$OUT/recovery/root/sbin/"* 2>/dev/null | grep "64-bit" || echo "OK: No 64-bit binaries found in /sbin"
 
           if [ "$BUILD_RC" -ne 0 ]; then
             if [ -f "$OUT/ramdisk-recovery.img" ] && [ -f "$OUT/kernel" ]; then
-              echo "=== Native recovery.img exceeded 20 MB; inspecting ramdisk & repacking with Zopfli gzip (pigz -11) ==="
+              echo "=== Native recovery.img exceeded 20 MB; repacking with Zopfli gzip (pigz -11) ==="
               echo "Top 20 largest files in recovery/root:"
               find "$OUT/recovery/root" -type f -exec du -h {} + 2>/dev/null | sort -rh | head -n 20 || true
               gzip -dc "$OUT/ramdisk-recovery.img" | pigz -11 > "$OUT/ramdisk-recovery-zopfli.img"
@@ -308,6 +313,12 @@ jobs:
               export RECOVERY_IMAGE="$OUT/recovery.img"
               export TARGET_RECOVERY_ROOT_OUT="$OUT/recovery/root"
               export FOX_VENDOR_PATH="/work/fox_9.0/vendor/recovery"
+              export FOX_RECOVERY_INSTALL_PARTITION="/dev/block/mmcblk0p21"
+              export FOX_RECOVERY_BOOT_PARTITION="/dev/block/platform/sdio_emmc/by-name/BOOT"
+              export FOX_RECOVERY_SYSTEM_PARTITION="/dev/block/platform/sdio_emmc/by-name/SYSTEM"
+              export FOX_ENABLE_APP_MANAGER=0
+              export FOX_REMOVE_AAPT=1
+              export FOX_DELETE_AROMAFM=0
               export OF_MAINTAINER="anemia004"
               export FOX_VERSION="R11.1"
               export FOX_BUILD_TYPE="Unofficial"
@@ -317,6 +328,24 @@ jobs:
               echo "WARNING: /work/fox_9.0/vendor/recovery/OrangeFox.sh not found!"
             fi
           fi
+
+          echo "=== Verifying Recovery Partition Path Inside Flashable ZIP ==="
+          for z in "$OUT"/OrangeFox-*.zip; do
+            [ -f "$z" ] || continue
+            TMP_ZIP_DIR=$(mktemp -d)
+            unzip -q "$z" "META-INF/com/google/android/*" -d "$TMP_ZIP_DIR" 2>/dev/null || true
+            for f in "$TMP_ZIP_DIR"/META-INF/com/google/android/update-binary "$TMP_ZIP_DIR"/META-INF/com/google/android/updater-script; do
+              [ -f "$f" ] || continue
+              if grep -q "/dev/block/bootdevice/by-name/recovery" "$f"; then
+                rel="${f#$TMP_ZIP_DIR/}"
+                echo "Patching fallback recovery path in $(basename "$z") -> $rel"
+                sed -i 's|/dev/block/bootdevice/by-name/recovery|/dev/block/mmcblk0p21|g' "$f"
+                (cd "$TMP_ZIP_DIR" && zip -q -u "$z" "$rel")
+              fi
+              grep -n "mmcblk0p21\|bootdevice/by-name/recovery" "$f" | head -n 5 || true
+            done
+            rm -rf "$TMP_ZIP_DIR"
+          done
 
           mkdir -p /work/release_out
           cp "$OUT/recovery.img" /work/release_out/ofox-R11.1-j2xlte-anemia004.img
@@ -378,14 +407,20 @@ jobs:
           PYEOF
           )
 
+          cat <<'NOTES' > /tmp/release_notes.md
+          Automated OrangeFox Recovery R11.1 (Unofficial) build for Samsung Galaxy J2 2016 (`j2xlte` / `SM-J210F`) by `anemia004`.
+
+          - Native 16:9 UI scaling (720x1280)
+          - Fixed flashable ZIP recovery partition target (`/dev/block/mmcblk0p21`)
+          - Trimmed fonts (Roboto Regular/Medium) & English-only language to fit cleanly under 20 MB
+          - Includes AromaFM, Bash, Zip, Magiskboot, plus `.zip`, `.img`, and Odin `.tar.md5` packages
+          - App Manager disabled (upstream `aapt` prebuilt is 64-bit ELF, incompatible with 32-bit `j2xlte`)
+          NOTES
+
           echo "Next release tag: $NEXT_TAG"
           ls -lh release_out/
 
           gh release create "$NEXT_TAG" release_out/* \
             --repo "${{ github.repository }}" \
             --title "OrangeFox R11.1 (j2xlte) - $NEXT_TAG" \
-            --notes "Automated OrangeFox Recovery R11.1 (Unofficial) build for Samsung Galaxy J2 2016 (j2xlte / SM-J210F) by anemia004.
-
-          - Native 16:9 UI scaling (720x1280)
-          - Trimmed fonts (Roboto Regular/Medium) & English-only languages to fit under 20 MB
-          - Includes App Manager, Bash, Magiskboot, and flashable ZIP / IMG / Odin tar.md5"
+            --notes-file /tmp/release_notes.md
