@@ -317,7 +317,7 @@ jobs:
               print(f"ERROR: Could not safely match flashlight() body in {target_file}")
               sys.exit(1)
 
-          sm5701_body = """{
+          sm5701_body = r"""{
               const char* kBrightness = "/sys/class/leds/movie/brightness";
               const char* kRearFlash  = "/sys/class/camera/flash/rear_flash";
               FILE* fp = NULL;
