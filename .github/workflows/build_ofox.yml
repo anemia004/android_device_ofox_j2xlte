@@ -226,6 +226,163 @@ jobs:
             ls -lh "$LANG_DIR"
           done < <(find /work/fox_9.0/bootable/recovery/gui/theme /work/fox_9.0/vendor/recovery -type d \( -name "languages" -o -name "extra-languages" \) 2>/dev/null || true)
 
+          echo "=== 5d. Patching OrangeFox Flashlight for SM5701 (j2xlte) ==="
+          python3 - <<'PYTORCH'
+          import difflib, os, re, sys
+
+          rec_dir = "/work/fox_9.0/bootable/recovery"
+          target_file = None
+          for root, dirs, files in os.walk(rec_dir):
+              dirs[:] = [d for d in dirs if d not in (".git", "theme")]
+              for fn in files:
+                  if not fn.endswith((".cpp", ".cc", ".c")):
+                      continue
+                  p = os.path.join(root, fn)
+                  try:
+                      txt = open(p, "r", errors="ignore").read()
+                  except OSError:
+                      continue
+                  if "Flashlight file not found!" in txt:
+                      target_file = p
+                      break
+              if target_file:
+                  break
+
+          if not target_file:
+              print("ERROR: Could not find 'Flashlight file not found!' in bootable/recovery")
+              sys.exit(1)
+
+          src = open(target_file, "r").read()
+          orig = src
+          idx = src.find("Flashlight file not found!")
+
+          # Locate the enclosing flashlight() function body via brace matching
+          stack = []
+          match_open = -1
+          match_close = -1
+          n = len(src)
+          i = 0
+          in_str = None
+          in_line = False
+          in_blk = False
+          while i < n:
+              ch = src[i]
+              nxt = src[i + 1] if i + 1 < n else ""
+              if in_line:
+                  if ch == "\n":
+                      in_line = False
+                  i += 1
+                  continue
+              if in_blk:
+                  if ch == "*" and nxt == "/":
+                      in_blk = False
+                      i += 2
+                      continue
+                  i += 1
+                  continue
+              if in_str:
+                  if ch == "\\":
+                      i += 2
+                      continue
+                  if ch == in_str:
+                      in_str = None
+                  i += 1
+                  continue
+              if ch == "/" and nxt == "/":
+                  in_line = True
+                  i += 2
+                  continue
+              if ch == "/" and nxt == "*":
+                  in_blk = True
+                  i += 2
+                  continue
+              if ch in ('"', "'"):
+                  in_str = ch
+                  i += 1
+                  continue
+              if ch == "{":
+                  stack.append(i)
+              elif ch == "}":
+                  if stack:
+                      op = stack.pop()
+                      if op < idx < i:
+                          hdr = src[max(0, op - 240):op]
+                          if re.search(r'[A-Za-z0-9_:~]*flashlight[A-Za-z0-9_]*\s*\([^;{]*\)\s*(?:const\s*)?$', hdr, re.I):
+                              match_open = op
+                              match_close = i + 1
+                              break
+              i += 1
+
+          if match_open == -1 or "of_flash_on" not in src[match_open:match_close]:
+              print(f"ERROR: Could not safely match flashlight() body in {target_file}")
+              sys.exit(1)
+
+          sm5701_body = """{
+              const char* kBrightness = "/sys/class/leds/movie/brightness";
+              const char* kRearFlash  = "/sys/class/camera/flash/rear_flash";
+              FILE* fp = NULL;
+              int is_on = DataManager::GetIntValue("of_flash_on");
+
+              if (is_on == 0) {
+                  fp = fopen(kBrightness, "w");
+                  if (!fp) {
+                      LOGERR("SM5701: failed to open %s\n", kBrightness);
+                      return 0;
+                  }
+                  fputs("15\n", fp);
+                  fclose(fp);
+                  usleep(50000);
+
+                  fp = fopen(kRearFlash, "w");
+                  if (!fp) {
+                      FILE* rst = fopen(kBrightness, "w");
+                      if (rst) { fputs("0\n", rst); fclose(rst); }
+                      LOGERR("SM5701: failed to open %s\n", kRearFlash);
+                      return 0;
+                  }
+                  fputs("1\n", fp);
+                  fclose(fp);
+                  DataManager::SetValue("of_flash_on", 1);
+              } else {
+                  fp = fopen(kRearFlash, "w");
+                  if (fp) { fputs("0\n", fp); fclose(fp); }
+                  fp = fopen(kBrightness, "w");
+                  if (fp) { fputs("0\n", fp); fclose(fp); }
+                  DataManager::SetValue("of_flash_on", 0);
+              }
+              return 0;
+          }"""
+
+          patched = src[:match_open] + sm5701_body + src[match_close:]
+          if "#include <stdio.h>" not in patched and "#include <cstdio>" not in patched:
+              patched = "#include <stdio.h>\n" + patched
+          if "#include <unistd.h>" not in patched:
+              patched = "#include <unistd.h>\n" + patched
+
+          open(target_file, "w").write(patched)
+          print(f"Patched SM5701 flashlight handler in: {target_file}")
+          for line in list(difflib.unified_diff(orig.splitlines(), patched.splitlines(), lineterm=""))[:80]:
+              print(line)
+
+          # Point fallback flashlight path checks in other C++ files to /sys/class/leds/movie
+          for root, dirs, files in os.walk(rec_dir):
+              dirs[:] = [d for d in dirs if d not in (".git", "theme")]
+              for fn in files:
+                  if not fn.endswith((".cpp", ".cc", ".c", ".h")):
+                      continue
+                  p = os.path.join(root, fn)
+                  if p == target_file:
+                      continue
+                  try:
+                      t = open(p, "r", errors="ignore").read()
+                  except OSError:
+                      continue
+                  if "/sys/class/leds/flashlight" in t:
+                      nt = t.replace("/sys/class/leds/flashlight", "/sys/class/leds/movie")
+                      open(p, "w").write(nt)
+                      print(f"Updated fallback flashlight path check in: {p}")
+          PYTORCH
+
           echo "=== 6. Building OrangeFox R11.1 (j2xlte) ==="
           cd /work/fox_9.0
           export LC_ALL=C
@@ -236,6 +393,8 @@ jobs:
           export FOX_RECOVERY_INSTALL_PARTITION="/dev/block/mmcblk0p21"
           export FOX_ENABLE_APP_MANAGER=0
           export FOX_REMOVE_AAPT=1
+          export OF_FLASHLIGHT_ENABLE=1
+          export OF_FL_PATH1="/sys/class/leds/movie"
           set +e
           source build/envsetup.sh
           lunch omni_j2xlte-eng
@@ -338,6 +497,7 @@ jobs:
               export FOX_REPLACE_BUSYBOX_PS=1
               export FOX_USE_NANO_EDITOR=1
               export OF_FLASHLIGHT_ENABLE=1
+              export OF_FL_PATH1="/sys/class/leds/movie"
               export FOX_ADVANCED_SECURITY=1
               export OF_MAINTAINER="anemia004"
               export FOX_VERSION="R11.1"

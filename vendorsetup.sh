@@ -45,6 +45,7 @@ if [ "$1" = "$FDEVICE" ] || [ "$FOX_BUILD_DEVICE" = "$FDEVICE" ] || [ -z "$FOX_B
     export FOX_REPLACE_BUSYBOX_PS=1
     export FOX_USE_NANO_EDITOR=1
     export OF_FLASHLIGHT_ENABLE=1
+    export OF_FL_PATH1="/sys/class/leds/movie"
     export FOX_ADVANCED_SECURITY=1
 
     # Magiskboot & legacy Samsung/Android 7-9 compatibility
